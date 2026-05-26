@@ -38,39 +38,45 @@
 
           <section class="tool-group is-open">
             <button class="group-head" type="button">
-              <span>المؤشرات الفنية</span>
+              <span>مصادر البيانات</span>
               <span>▾</span>
             </button>
             <div class="tool-list">
-              <button class="tool-item" draggable="true" data-type="indicator" data-label="Moving Average" data-key="sma_50">Moving Average</button>
-              <button class="tool-item active" draggable="true" data-type="indicator" data-label="RSI" data-key="rsi_14">RSI</button>
-              <button class="tool-item" draggable="true" data-type="indicator" data-label="MACD" data-key="macd">MACD</button>
-            </div>
-          </section>
-
-          <section class="tool-group">
-            <button class="group-head" type="button">
-              <span>حركة السعر</span>
-              <span>▾</span>
-            </button>
-            <div class="tool-list compact">
-              <button class="tool-item" draggable="true" data-type="indicator" data-label="Close" data-key="close">سعر الإغلاق</button>
-              <button class="tool-item" draggable="true" data-type="indicator" data-label="Volume" data-key="volume">حجم التداول</button>
+              <button class="tool-item" type="button" data-node-type="data_feed" data-label="الأسعار">الأسعار وحجم التداول</button>
             </div>
           </section>
 
           <section class="tool-group is-open">
             <button class="group-head" type="button">
-              <span>العمليات المنطقية</span>
-              <span>▴</span>
+              <span>المؤشرات الفنية</span>
+              <span>▾</span>
             </button>
-            <div class="operator-grid">
-              <button class="operator" draggable="true" data-type="operator" data-label="أكبر من" data-operator="gt">أكبر من</button>
-              <button class="operator" draggable="true" data-type="operator" data-label="أصغر من" data-operator="lt">أصغر من</button>
-              <button class="operator selected" draggable="true" data-type="operator" data-label="يعبر من أعلى" data-operator="cross_above">يعبر من أعلى</button>
-              <button class="operator selected" draggable="true" data-type="operator" data-label="يعبر من أسفل" data-operator="cross_below">يعبر من أسفل</button>
-              <button class="operator small" data-join="or">OR</button>
-              <button class="operator small" data-join="and">AND</button>
+            <div class="tool-list">
+              <button class="tool-item" type="button" data-node-type="sma" data-label="SMA">مؤشر بسيط (SMA)</button>
+              <button class="tool-item" type="button" data-node-type="ema" data-label="EMA">مؤشر أسي (EMA)</button>
+              <button class="tool-item" type="button" data-node-type="rsi" data-label="RSI">مؤشر القوة (RSI)</button>
+            </div>
+          </section>
+
+          <section class="tool-group is-open">
+            <button class="group-head" type="button">
+              <span>عمليات المقارنة</span>
+              <span>▾</span>
+            </button>
+            <div class="tool-list">
+              <button class="tool-item" type="button" data-node-type="compare" data-label="مقارنة">شرط مقارنة (Compare)</button>
+              <button class="tool-item" type="button" data-node-type="constant" data-label="ثابت">قيمة ثابتة (Constant)</button>
+            </div>
+          </section>
+
+          <section class="tool-group is-open">
+            <button class="group-head" type="button">
+              <span>إشارات التداول</span>
+              <span>▾</span>
+            </button>
+            <div class="tool-list">
+              <button class="tool-item" type="button" data-node-type="buy_signal" data-label="شراء">إشارة شراء (Buy)</button>
+              <button class="tool-item" type="button" data-node-type="sell_signal" data-label="بيع">إشارة بيع (Sell)</button>
             </div>
           </section>
 
@@ -84,11 +90,8 @@
           </div>
           <div class="strategy-canvas" id="strategy-canvas">
             <div class="canvas-grid" aria-hidden="true"></div>
-            <div class="drop-hint" id="drop-hint">
-              <span>＋</span>
-              <strong>اسحب عنصرًا هنا</strong>
-              <small>منطقة البناء</small>
-            </div>
+            <svg id="connections-svg" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1;"></svg>
+            <div id="nodes-container" style="position: absolute; inset: 0; z-index: 2; pointer-events: auto;"></div>
           </div>
         </section>
 

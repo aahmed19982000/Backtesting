@@ -1,14 +1,71 @@
 const state = {
   nodes: [
-    { id: crypto.randomUUID(), type: "indicator", label: "RSI", key: "rsi_14", x: 52, y: 24 },
-    { id: crypto.randomUUID(), type: "operator", label: "يعبر من أسفل", operator: "cross_below", x: 36, y: 24 },
-    { id: crypto.randomUUID(), type: "constant", label: "Constant", value: 30, x: 20, y: 24 },
+    {
+      id: "node_data",
+      type: "data_feed",
+      label: "الأسعار وحجم التداول",
+      x: 50,
+      y: 200,
+      inputs: [],
+      outputs: [{ id: "out_price", label: "سعر الإغلاق" }, { id: "out_vol", label: "حجم التداول" }],
+      data: {}
+    },
+    {
+      id: "node_sma10",
+      type: "sma",
+      label: "SMA (10)",
+      x: 270,
+      y: 80,
+      inputs: [{ id: "in_price", label: "سعر الإغلاق" }],
+      outputs: [{ id: "out_sma", label: "SMA" }],
+      data: { period: 10 }
+    },
+    {
+      id: "node_sma30",
+      type: "sma",
+      label: "SMA (30)",
+      x: 270,
+      y: 260,
+      inputs: [{ id: "in_price", label: "سعر الإغلاق" }],
+      outputs: [{ id: "out_sma", label: "SMA" }],
+      data: { period: 30 }
+    },
+    {
+      id: "node_compare",
+      type: "compare",
+      label: "شرط مقارنة",
+      x: 500,
+      y: 170,
+      inputs: [{ id: "in_a", label: "المؤشر 1" }, { id: "in_b", label: "المؤشر 2" }],
+      outputs: [{ id: "out_res", label: "النتيجة" }],
+      data: { operator: "cross_above" }
+    },
+    {
+      id: "node_buy",
+      type: "buy_signal",
+      label: "إشارة شراء (Buy)",
+      x: 720,
+      y: 170,
+      inputs: [{ id: "in_trigger", label: "تأكيد" }],
+      outputs: [],
+      data: {}
+    }
+  ],
+  connections: [
+    { fromNode: "node_data", fromPort: "out_price", toNode: "node_sma10", toPort: "in_price" },
+    { fromNode: "node_data", fromPort: "out_price", toNode: "node_sma30", toPort: "in_price" },
+    { fromNode: "node_sma10", fromPort: "out_sma", toNode: "node_compare", toPort: "in_a" },
+    { fromNode: "node_sma30", fromPort: "out_sma", toNode: "node_compare", toPort: "in_b" },
+    { fromNode: "node_compare", fromPort: "out_res", toNode: "node_buy", toPort: "in_trigger" }
   ],
   lastResult: null,
 };
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+let activeNodeDrag = null;
+let activePortDrag = null;
 
 function routeName() {
   return window.location.pathname.startsWith("/results") ? "results" : "builder";
@@ -26,6 +83,7 @@ function setRoute(route) {
 
 function showToast(message) {
   const toast = $("#toast");
+  if (!toast) return;
   toast.textContent = message;
   toast.classList.add("show");
   window.clearTimeout(showToast.timer);
@@ -49,93 +107,402 @@ function initNavigation() {
   window.addEventListener("popstate", () => setRoute(routeName()));
 }
 
-function initDragDrop() {
-  const canvas = $("#strategy-canvas");
+function drawConnections() {
+  const svg = document.getElementById("connections-svg");
+  if (!svg) return;
+  svg.innerHTML = "";
+  
+  const canvasRect = $("#strategy-canvas").getBoundingClientRect();
 
-  $$("[draggable='true']").forEach((item) => {
-    item.addEventListener("dragstart", (event) => {
-      event.dataTransfer.setData("application/json", JSON.stringify(item.dataset));
-      event.dataTransfer.effectAllowed = "copy";
-    });
-  });
+  state.connections.forEach((conn, index) => {
+    const fromEl = document.querySelector(`.port-out[data-node-id="${conn.fromNode}"][data-port-id="${conn.fromPort}"]`);
+    const toEl = document.querySelector(`.port-in[data-node-id="${conn.toNode}"][data-port-id="${conn.toPort}"]`);
+    if (fromEl && toEl) {
+      const fromRect = fromEl.getBoundingClientRect();
+      const toRect = toEl.getBoundingClientRect();
+      
+      const x1 = fromRect.left - canvasRect.left + fromRect.width / 2;
+      const y1 = fromRect.top - canvasRect.top + fromRect.height / 2;
+      const x2 = toRect.left - canvasRect.left + toRect.width / 2;
+      const y2 = toRect.top - canvasRect.top + toRect.height / 2;
+      
+      const dx = Math.abs(x2 - x1) * 0.4;
+      
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+      path.setAttribute("stroke", "#45f0c1");
+      path.setAttribute("stroke-width", "3");
+      path.setAttribute("fill", "none");
+      path.style.cursor = "pointer";
+      
+      path.addEventListener("click", () => {
+        state.connections.splice(index, 1);
+        drawConnections();
+        showToast("تم حذف التوصيل.");
+      });
 
-  canvas.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    canvas.classList.add("is-dragging");
-  });
-
-  canvas.addEventListener("dragleave", () => canvas.classList.remove("is-dragging"));
-
-  canvas.addEventListener("drop", (event) => {
-    event.preventDefault();
-    canvas.classList.remove("is-dragging");
-    const data = JSON.parse(event.dataTransfer.getData("application/json") || "{}");
-    const rect = canvas.getBoundingClientRect();
-    addNode({
-      id: crypto.randomUUID(),
-      type: data.type || "constant",
-      label: data.label || "Constant",
-      key: data.key,
-      operator: data.operator,
-      value: data.type === "operator" ? "" : 30,
-      x: ((event.clientX - rect.left) / rect.width) * 100,
-      y: ((event.clientY - rect.top) / rect.height) * 100,
-    });
+      g.appendChild(path);
+      svg.appendChild(g);
+    }
   });
 }
 
-function addNode(node) {
-  state.nodes.push(node);
-  renderCanvas();
+function drawTempConnection(x2, y2) {
+  if (!activePortDrag) return;
+  const svg = document.getElementById("connections-svg");
+  if (!svg) return;
+  
+  const oldTemp = svg.querySelector(".temp-path");
+  if (oldTemp) oldTemp.remove();
+  
+  const canvasRect = $("#strategy-canvas").getBoundingClientRect();
+  const fromEl = document.querySelector(`.port-out[data-node-id="${activePortDrag.nodeId}"][data-port-id="${activePortDrag.portId}"]`);
+  if (!fromEl) return;
+  
+  const fromRect = fromEl.getBoundingClientRect();
+  const x1 = fromRect.left - canvasRect.left + fromRect.width / 2;
+  const y1 = fromRect.top - canvasRect.top + fromRect.height / 2;
+  
+  const dx = Math.abs(x2 - x1) * 0.4;
+  
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("class", "temp-path");
+  path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+  path.setAttribute("stroke", "#b7b7ff");
+  path.setAttribute("stroke-width", "2");
+  path.setAttribute("stroke-dasharray", "4 4");
+  path.setAttribute("fill", "none");
+  svg.appendChild(path);
 }
 
 function renderCanvas() {
-  const canvas = $("#strategy-canvas");
-  canvas.querySelectorAll(".strategy-node").forEach((node) => node.remove());
-  $("#drop-hint").style.display = state.nodes.length ? "none" : "grid";
+  const container = $("#nodes-container");
+  if (!container) return;
+  container.innerHTML = "";
 
   state.nodes.forEach((node) => {
     const el = document.createElement("article");
-    el.className = `strategy-node ${node.type === "operator" ? "logic" : "indicator"}`;
-    el.style.left = `calc(${Math.max(5, Math.min(82, node.x))}% - 80px)`;
-    el.style.top = `calc(${Math.max(12, Math.min(76, node.y))}% - 45px)`;
+    el.className = `strategy-node node-${node.type}`;
+    el.style.left = `${node.x}px`;
+    el.style.top = `${node.y}px`;
+    el.style.position = "absolute";
+    el.style.zIndex = "10";
+    el.dataset.nodeId = node.id;
+
+    let controlsHtml = "";
+    if (['sma', 'ema', 'rsi'].includes(node.type)) {
+      controlsHtml = `
+        <div class="node-control">
+          <label>الفترة: 
+            <input type="number" class="node-input period-input" value="${node.data.period || 14}" min="2" max="500">
+          </label>
+        </div>
+      `;
+    } else if (node.type === "constant") {
+      controlsHtml = `
+        <div class="node-control">
+          <label>القيمة: 
+            <input type="number" class="node-input val-input" value="${node.data.val || 30}">
+          </label>
+        </div>
+      `;
+    } else if (node.type === "compare") {
+      controlsHtml = `
+        <select class="node-select op-select">
+          <option value="cross_above" ${node.data.operator === "cross_above" ? "selected" : ""}>يعبر من أعلى</option>
+          <option value="cross_below" ${node.data.operator === "cross_below" ? "selected" : ""}>يعبر من أسفل</option>
+          <option value="gt" ${node.data.operator === "gt" ? "selected" : ""}>أكبر من</option>
+          <option value="lt" ${node.data.operator === "lt" ? "selected" : ""}>أصغر من</option>
+          <option value="eq" ${node.data.operator === "eq" ? "selected" : ""}>يساوي</option>
+        </select>
+      `;
+    }
+
     el.innerHTML = `
-      <button class="node-close" type="button" aria-label="حذف">×</button>
-      <strong>${node.type === "operator" ? "Logic" : node.label}</strong>
-      <span>${node.operator ? node.label : node.value || node.key || "30"}</span>
+      <div class="node-header">
+        <span class="node-title">${node.label}</span>
+        <button class="node-close" type="button" aria-label="حذف">×</button>
+      </div>
+      <div class="node-body">
+        ${controlsHtml || `<span style="font-size:11px;">عقدة تشغيل</span>`}
+      </div>
+      <div class="node-ports">
+        <div class="inputs-column">
+          ${node.inputs.map(port => `
+            <div class="port-wrapper">
+              <span class="port port-in" data-node-id="${node.id}" data-port-id="${port.id}"></span>
+              <span class="port-label">${port.label}</span>
+            </div>
+          `).join('')}
+        </div>
+        <div class="outputs-column">
+          ${node.outputs.map(port => `
+            <div class="port-wrapper">
+              <span class="port-label">${port.label}</span>
+              <span class="port port-out" data-node-id="${node.id}" data-port-id="${port.id}"></span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
     `;
-    el.querySelector(".node-close").addEventListener("click", () => {
-      state.nodes = state.nodes.filter((item) => item.id !== node.id);
+
+    const header = el.querySelector(".node-header");
+    header.addEventListener("mousedown", (e) => {
+      if (e.target.classList.contains("node-close")) return;
+      e.preventDefault();
+      activeNodeDrag = {
+        nodeId: node.id,
+        offsetX: e.clientX - node.x,
+        offsetY: e.clientY - node.y
+      };
+    });
+
+    const periodInput = el.querySelector(".period-input");
+    if (periodInput) {
+      periodInput.addEventListener("input", (e) => {
+        node.data.period = Number(e.target.value);
+        el.querySelector(".node-title").textContent = `${node.type.toUpperCase()} (${node.data.period})`;
+      });
+      periodInput.addEventListener("mousedown", (e) => e.stopPropagation());
+    }
+
+    const valInput = el.querySelector(".val-input");
+    if (valInput) {
+      valInput.addEventListener("input", (e) => {
+        node.data.val = Number(e.target.value);
+        el.querySelector(".node-title").textContent = `ثابت (${node.data.val})`;
+      });
+      valInput.addEventListener("mousedown", (e) => e.stopPropagation());
+    }
+
+    const opSelect = el.querySelector(".op-select");
+    if (opSelect) {
+      opSelect.addEventListener("change", (e) => {
+        node.data.operator = e.target.value;
+      });
+      opSelect.addEventListener("mousedown", (e) => e.stopPropagation());
+    }
+
+    el.querySelector(".node-close").addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.nodes = state.nodes.filter(n => n.id !== node.id);
+      state.connections = state.connections.filter(c => c.fromNode !== node.id && c.toNode !== node.id);
       renderCanvas();
     });
-    canvas.appendChild(el);
+
+    el.querySelectorAll(".port-out").forEach(portEl => {
+      portEl.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const canvasRect = $("#strategy-canvas").getBoundingClientRect();
+        activePortDrag = {
+          nodeId: node.id,
+          portId: portEl.dataset.portId,
+          startX: e.clientX - canvasRect.left,
+          startY: e.clientY - canvasRect.top
+        };
+      });
+    });
+
+    container.appendChild(el);
+  });
+
+  setTimeout(drawConnections, 0);
+}
+
+function initCanvasEvents() {
+  const canvas = $("#strategy-canvas");
+  if (!canvas) return;
+
+  canvas.addEventListener("mousemove", (e) => {
+    const canvasRect = canvas.getBoundingClientRect();
+    const x = e.clientX - canvasRect.left;
+    const y = e.clientY - canvasRect.top;
+
+    if (activeNodeDrag) {
+      const node = state.nodes.find(n => n.id === activeNodeDrag.nodeId);
+      if (node) {
+        node.x = Math.max(10, Math.min(canvasRect.width - 200, e.clientX - activeNodeDrag.offsetX));
+        node.y = Math.max(10, Math.min(canvasRect.height - 120, e.clientY - activeNodeDrag.offsetY));
+        
+        const nodeEl = document.querySelector(`.strategy-node[data-node-id="${node.id}"]`);
+        if (nodeEl) {
+          nodeEl.style.left = `${node.x}px`;
+          nodeEl.style.top = `${node.y}px`;
+        }
+        drawConnections();
+      }
+    } else if (activePortDrag) {
+      drawTempConnection(x, y);
+    }
+  });
+
+  canvas.addEventListener("mouseup", (e) => {
+    if (activeNodeDrag) {
+      activeNodeDrag = null;
+    } else if (activePortDrag) {
+      const elUnder = document.elementFromPoint(e.clientX, e.clientY);
+      const portInEl = elUnder ? elUnder.closest(".port-in") : null;
+      
+      if (portInEl) {
+        const toNodeId = portInEl.dataset.nodeId;
+        const toPortId = portInEl.dataset.portId;
+        
+        const exists = state.connections.some(c => c.toNode === toNodeId && c.toPort === toPortId);
+        if (!exists && toNodeId !== activePortDrag.nodeId) {
+          state.connections.push({
+            fromNode: activePortDrag.nodeId,
+            fromPort: activePortDrag.portId,
+            toNode: toNodeId,
+            toPort: toPortId
+          });
+          showToast("تم التوصيل بنجاح.");
+        }
+      }
+      
+      activePortDrag = null;
+      const svg = document.getElementById("connections-svg");
+      if (svg) {
+        const oldTemp = svg.querySelector(".temp-path");
+        if (oldTemp) oldTemp.remove();
+      }
+      drawConnections();
+    }
   });
 }
 
-function buildConditions() {
-  const indicator = state.nodes.find((node) => node.type === "indicator") || { key: "rsi_14" };
-  const operator = state.nodes.find((node) => node.type === "operator") || { operator: "lt" };
-  const constant = state.nodes.find((node) => node.type === "constant" || node.value) || { value: 30 };
-  const sellOperator = operator.operator === "lt" || operator.operator === "cross_below" ? "gt" : "lt";
-  const sellValue = Number(constant.value || 30) >= 50 ? 30 : 70;
-
-  return {
-    buy: [{ indicator: indicator.key || "rsi_14", operator: normalizeOperator(operator.operator), value: Number(constant.value || 30) }],
-    sell: [{ indicator: indicator.key || "rsi_14", operator: sellOperator, value: sellValue }],
-  };
+function resolveIndicatorKey(nodeId, portId) {
+  const node = state.nodes.find(n => n.id === nodeId);
+  if (!node) return "close";
+  
+  if (node.type === "data_feed") {
+    return portId === "out_vol" ? "volume" : "close";
+  }
+  if (['sma', 'ema', 'rsi'].includes(node.type)) {
+    return `${node.type}_${node.data.period || 14}`;
+  }
+  return "close";
 }
 
-function normalizeOperator(operator) {
-  if (operator === "cross_above") return "gt";
-  if (operator === "cross_below") return "lt";
-  return operator || "lt";
+function resolveTarget(nodeId, portId) {
+  const node = state.nodes.find(n => n.id === nodeId);
+  if (!node) return { type: "value", value: 30 };
+
+  if (node.type === "constant") {
+    return { type: "value", value: Number(node.data.val || 30) };
+  }
+  if (['sma', 'ema', 'rsi', 'data_feed'].includes(node.type)) {
+    return { type: "indicator", key: resolveIndicatorKey(nodeId, portId) };
+  }
+  return { type: "value", value: 30 };
+}
+
+function buildConditions() {
+  const buyNode = state.nodes.find(n => n.type === "buy_signal");
+  const sellNode = state.nodes.find(n => n.type === "sell_signal");
+
+  function traceConditionsForNode(signalNode) {
+    if (!signalNode) return [];
+    
+    const incomingConns = state.connections.filter(c => c.toNode === signalNode.id);
+    const conds = [];
+
+    incomingConns.forEach(conn => {
+      const sourceNode = state.nodes.find(n => n.id === conn.fromNode);
+      if (!sourceNode) return;
+
+      if (sourceNode.type === "compare") {
+        const connA = state.connections.find(c => c.toNode === sourceNode.id && c.toPort === "in_a");
+        const connB = state.connections.find(c => c.toNode === sourceNode.id && c.toPort === "in_b");
+
+        const leftKey = connA ? resolveIndicatorKey(connA.fromNode, connA.fromPort) : "rsi_14";
+        const op = sourceNode.data.operator || "lt";
+
+        if (connB) {
+          const target = resolveTarget(connB.fromNode, connB.fromPort);
+          if (target.type === "indicator") {
+            if (op === "cross_above" || op === "cross_below") {
+              conds.push({
+                operator: op,
+                indicator_1: leftKey,
+                indicator_2: target.key
+              });
+            } else {
+              conds.push({
+                operator: op,
+                indicator: leftKey,
+                value_indicator: target.key
+              });
+            }
+          } else {
+            conds.push({
+              operator: op,
+              indicator: leftKey,
+              value: Number(target.value)
+            });
+          }
+        } else {
+          conds.push({
+            operator: op,
+            indicator: leftKey,
+            value: 30
+          });
+        }
+      }
+    });
+
+    return conds;
+  }
+
+  const buyRules = traceConditionsForNode(buyNode);
+  const sellRules = traceConditionsForNode(sellNode);
+
+  if (buyRules.length > 0 && sellRules.length === 0) {
+    buyRules.forEach(cond => {
+      let op = cond.operator;
+      if (op === "cross_above") op = "cross_below";
+      else if (op === "cross_below") op = "cross_above";
+      else if (op === "gt") op = "lt";
+      else if (op === "lt") op = "gt";
+      else if (op === "gte") op = "lte";
+      else if (op === "lte") op = "gte";
+
+      if (cond.indicator_1) {
+        sellRules.push({
+          operator: op,
+          indicator_1: cond.indicator_1,
+          indicator_2: cond.indicator_2
+        });
+      } else if (cond.value_indicator) {
+        sellRules.push({
+          operator: op,
+          indicator: cond.indicator,
+          value_indicator: cond.value_indicator
+        });
+      } else {
+        const defaultSellVal = (cond.value >= 50) ? 30 : 70;
+        sellRules.push({
+          operator: op,
+          indicator: cond.indicator,
+          value: defaultSellVal
+        });
+      }
+    });
+  }
+
+  return {
+    buy: buyRules.length ? buyRules : [{ operator: "lt", indicator: "rsi_14", value: 30 }],
+    sell: sellRules.length ? sellRules : [{ operator: "gt", indicator: "rsi_14", value: 70 }]
+  };
 }
 
 async function saveStrategy() {
   const strategyName = "استراتيجية بدون كود";
   const payload = {
     name: strategyName,
-    description: "استراتيجية تم إنشاؤها من واجهة السحب والإفلات",
+    description: "استراتيجية تم إنشاؤها من واجهة n8n",
     conditions: buildConditions(),
   };
 
@@ -246,7 +613,8 @@ function setResultsEmpty(message) {
   $("#metric-final").textContent = "$0";
   $("#metric-win").textContent = "0%";
   $("#metric-win-ring").textContent = "0%";
-  $(".ring").style.setProperty("--value", 0);
+  const ring = $(".ring");
+  if (ring) ring.style.setProperty("--value", 0);
   $("#metric-drawdown").textContent = "0%";
   $("#metric-profit-factor").textContent = "0";
   $("#metric-trades").textContent = "0";
@@ -270,7 +638,8 @@ function renderResults(result) {
   $("#metric-final").textContent = formatMoney(result.final_balance);
   $("#metric-win").textContent = `${formatNumber(result.win_rate)}%`;
   $("#metric-win-ring").textContent = `${Math.round(result.win_rate || 0)}%`;
-  $(".ring").style.setProperty("--value", Math.round(result.win_rate || 0));
+  const ring = $(".ring");
+  if (ring) ring.style.setProperty("--value", Math.round(result.win_rate || 0));
   $("#metric-drawdown").textContent = `${formatNumber(result.max_drawdown_pct)}%`;
   $("#metric-profit-factor").textContent = formatNumber(result.profit_factor, 2);
   $("#metric-trades").textContent = formatNumber(result.total_trades, 0);
@@ -282,6 +651,7 @@ function renderResults(result) {
 
 function renderChart(points) {
   const svg = $("#equity-chart");
+  if (!svg) return;
   const width = 920;
   const height = 430;
   const pad = { top: 32, right: 28, bottom: 54, left: 34 };
@@ -349,14 +719,72 @@ function renderTrades(trades) {
       </tr>
     `;
   });
-  $("#trades-body").innerHTML = rows.join("") || `<tr><td colspan="8">لا توجد صفقات مكتملة في هذه النتيجة.</td></tr>`;
+  const body = $("#trades-body");
+  if (body) body.innerHTML = rows.join("") || `<tr><td colspan="8">لا توجد صفقات مكتملة في هذه النتيجة.</td></tr>`;
+}
+
+function initSidebar() {
+  $$(".group-head").forEach((head) => {
+    head.addEventListener("click", () => {
+      const group = head.closest(".tool-group");
+      group.classList.toggle("is-open");
+      const arrow = head.querySelector("span:last-child");
+      if (arrow) {
+        arrow.textContent = group.classList.contains("is-open") ? "▾" : "▴";
+      }
+    });
+  });
+
+  $$(".tool-item").forEach((item) => {
+    item.addEventListener("click", () => {
+      const type = item.dataset.nodeType;
+      const label = item.dataset.label;
+      
+      let inputs = [];
+      let outputs = [];
+      let data = {};
+
+      if (type === "data_feed") {
+        outputs = [{ id: "out_price", label: "سعر الإغلاق" }, { id: "out_vol", label: "حجم التداول" }];
+      } else if (['sma', 'ema', 'rsi'].includes(type)) {
+        inputs = [{ id: "in_price", label: "سعر الإغلاق" }];
+        outputs = [{ id: `out_${type}`, label: type.toUpperCase() }];
+        data = { period: type === "rsi" ? 14 : type === "sma" ? 50 : 200 };
+      } else if (type === "compare") {
+        inputs = [{ id: "in_a", label: "المؤشر 1" }, { id: "in_b", label: "المؤشر 2" }];
+        outputs = [{ id: "out_res", label: "النتيجة" }];
+        data = { operator: "cross_above" };
+      } else if (type === "constant") {
+        outputs = [{ id: "out_val", label: "القيمة" }];
+        data = { val: 30 };
+      } else if (type === "buy_signal" || type === "sell_signal") {
+        inputs = [{ id: "in_trigger", label: "تأكيد" }];
+      }
+
+      const id = `node_${type}_${Date.now()}`;
+      state.nodes.push({
+        id,
+        type,
+        label: `${label} ${data.period ? `(${data.period})` : data.val ? `(${data.val})` : ''}`,
+        x: 150 + Math.random() * 150,
+        y: 150 + Math.random() * 150,
+        inputs,
+        outputs,
+        data
+      });
+
+      renderCanvas();
+      showToast(`تمت إضافة عقدة ${label} جديدة.`);
+    });
+  });
 }
 
 function initActions() {
   $("#clear-canvas").addEventListener("click", () => {
     state.nodes = [];
+    state.connections = [];
     renderCanvas();
-    showToast("تم مسح لوحة البناء.");
+    showToast("تم مسح لوحة العمل بالكامل.");
   });
 
   $("#save-strategy").addEventListener("click", async () => {
@@ -372,8 +800,12 @@ function initActions() {
   $("#rail-run").addEventListener("click", runBacktest);
 }
 
+// Window resize handler to redraw connections dynamically
+window.addEventListener("resize", drawConnections);
+
 initNavigation();
-initDragDrop();
+initSidebar();
 initActions();
+initCanvasEvents();
 renderCanvas();
 setRoute(routeName());

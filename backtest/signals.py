@@ -10,15 +10,24 @@ def evaluate_condition(df, cond):
     
     # Handle crossover operators (vectorized comparison with previous values)
     if op in ['cross_above', 'cross_below']:
-        ind1 = cond.get('indicator_1')
-        ind2 = cond.get('indicator_2')
-        if ind1 not in df.columns or ind2 not in df.columns:
+        ind1 = cond.get('indicator_1') or cond.get('indicator')
+        ind2 = cond.get('indicator_2') or cond.get('value_indicator')
+        
+        if not ind1 or ind1 not in df.columns:
             return pd.Series(False, index=df.index)
             
         val1 = df[ind1]
-        val2 = df[ind2]
         val1_prev = df[ind1].shift(1)
-        val2_prev = df[ind2].shift(1)
+        
+        if ind2 and ind2 in df.columns:
+            val2 = df[ind2]
+            val2_prev = df[ind2].shift(1)
+        else:
+            try:
+                val2 = float(cond.get('value', 0))
+                val2_prev = val2
+            except (ValueError, TypeError):
+                return pd.Series(False, index=df.index)
         
         if op == 'cross_above':
             return (val1 > val2) & (val1_prev <= val2_prev)

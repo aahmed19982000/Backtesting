@@ -7,6 +7,19 @@ from backtest.models import Asset, CandleData, Strategy, BacktestRun
 from backtest.indicators import calculate_rsi, calculate_sma, calculate_ema
 from backtest.signals import generate_signals
 
+def extract_required_indicators(conditions):
+    """
+    Scans buy and sell conditions to collect all referenced technical indicators.
+    """
+    keys = set()
+    for rule_list in [conditions.get('buy', []), conditions.get('sell', [])]:
+        for cond in rule_list:
+            for field in ['indicator', 'value_indicator', 'indicator_1', 'indicator_2']:
+                val = cond.get(field)
+                if val and isinstance(val, str):
+                    keys.add(val.lower())
+    return keys
+
 class BacktestEngine:
     def __init__(self, symbol):
         """
@@ -47,7 +60,7 @@ class BacktestEngine:
         self.df = df
         return self.df
 
-    def calculate_indicators(self, date_from=None):
+    def calculate_indicators(self, date_from=None, required_indicators=None):
         """
         Calculate technical indicators using custom vectorized functions.
         date_from is forwarded to load_data() when the DataFrame is not yet loaded.
@@ -57,15 +70,31 @@ class BacktestEngine:
 
         df = self.df.copy()
 
-        # Custom Vectorized Calculations
-        df['rsi_14'] = calculate_rsi(df, period=14)
-        df['sma_50'] = calculate_sma(df, window=50)
-        df['ema_200'] = calculate_ema(df, window=200)
-
-        # Extra indicators for standard strategies
-        df['sma_10'] = calculate_sma(df, window=10)
-        df['sma_30'] = calculate_sma(df, window=30)
+        # Gather indicators to compute
+        inds_to_calc = set()
+        if required_indicators:
+            inds_to_calc.update(required_indicators)
         
+        # Always compute defaults to prevent failures
+        inds_to_calc.update(['rsi_14', 'sma_50', 'ema_200', 'sma_10', 'sma_30'])
+
+        for ind in inds_to_calc:
+            if ind in df.columns:
+                continue
+            
+            try:
+                if ind.startswith('rsi_'):
+                    p = int(ind.split('_')[1])
+                    df[ind] = calculate_rsi(df, period=p)
+                elif ind.startswith('sma_'):
+                    w = int(ind.split('_')[1])
+                    df[ind] = calculate_sma(df, window=w)
+                elif ind.startswith('ema_'):
+                    w = int(ind.split('_')[1])
+                    df[ind] = calculate_ema(df, window=w)
+            except Exception:
+                pass
+
         # Drop NaN values for clean analysis
         df.dropna(inplace=True)
         
@@ -89,8 +118,11 @@ class BacktestEngine:
         # Merge strategy conditions and parameters passed at runtime
         run_params = {**strategy.conditions, **(parameters or {})}
 
+        # Extract dynamic indicators requested by strategy rules
+        req_indicators = extract_required_indicators(run_params)
+        
         # Load data and indicators (date_from enforces tier data cutoff)
-        self.calculate_indicators(date_from=date_from)
+        self.calculate_indicators(date_from=date_from, required_indicators=req_indicators)
         df = self.df.copy()
 
         if df.empty:
