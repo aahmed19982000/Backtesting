@@ -1,0 +1,225 @@
+{% load static %}
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>إستراتيجيا | بناء الاستراتيجيات</title>
+  <link rel="stylesheet" href="{% static 'backtest/app.css' %}">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/builder/" data-route="builder">إستراتيجيا</a>
+      <nav class="main-nav" aria-label="التنقل الرئيسي">
+        <a href="/builder/" data-route="builder">بناء الاستراتيجية</a>
+        <a href="/results/" data-route="results">النتائج</a>
+        <a href="/admin/">لوحة التحكم</a>
+      </nav>
+      <div class="top-actions">
+        <label class="search">
+          <span>⌕</span>
+          <input type="search" placeholder="بحث عن استراتيجية..." aria-label="بحث">
+        </label>
+        <button class="icon-button" aria-label="الإشعارات">♢</button>
+        <button class="icon-button" aria-label="الإعدادات">⚙</button>
+        <div class="avatar" aria-label="الحساب"></div>
+      </div>
+    </header>
+
+    <main>
+      <section class="screen builder-screen" id="builder-screen" aria-labelledby="builder-title">
+        <aside class="builder-sidebar">
+          <div class="panel-title">
+            <span>العناصر</span>
+            <span class="filter-icon">≡</span>
+          </div>
+
+          <section class="tool-group is-open">
+            <button class="group-head" type="button">
+              <span>المؤشرات الفنية</span>
+              <span>▾</span>
+            </button>
+            <div class="tool-list">
+              <button class="tool-item" draggable="true" data-type="indicator" data-label="Moving Average" data-key="sma_50">Moving Average</button>
+              <button class="tool-item active" draggable="true" data-type="indicator" data-label="RSI" data-key="rsi_14">RSI</button>
+              <button class="tool-item" draggable="true" data-type="indicator" data-label="MACD" data-key="macd">MACD</button>
+            </div>
+          </section>
+
+          <section class="tool-group">
+            <button class="group-head" type="button">
+              <span>حركة السعر</span>
+              <span>▾</span>
+            </button>
+            <div class="tool-list compact">
+              <button class="tool-item" draggable="true" data-type="indicator" data-label="Close" data-key="close">سعر الإغلاق</button>
+              <button class="tool-item" draggable="true" data-type="indicator" data-label="Volume" data-key="volume">حجم التداول</button>
+            </div>
+          </section>
+
+          <section class="tool-group is-open">
+            <button class="group-head" type="button">
+              <span>العمليات المنطقية</span>
+              <span>▴</span>
+            </button>
+            <div class="operator-grid">
+              <button class="operator" draggable="true" data-type="operator" data-label="أكبر من" data-operator="gt">أكبر من</button>
+              <button class="operator" draggable="true" data-type="operator" data-label="أصغر من" data-operator="lt">أصغر من</button>
+              <button class="operator selected" draggable="true" data-type="operator" data-label="يعبر من أعلى" data-operator="cross_above">يعبر من أعلى</button>
+              <button class="operator selected" draggable="true" data-type="operator" data-label="يعبر من أسفل" data-operator="cross_below">يعبر من أسفل</button>
+              <button class="operator small" data-join="or">OR</button>
+              <button class="operator small" data-join="and">AND</button>
+            </div>
+          </section>
+
+          <button class="primary run-builder" id="run-backtest">تشغيل الباك تست <span>▷</span></button>
+        </aside>
+
+        <section class="canvas-wrap">
+          <div class="canvas-header">
+            <h1 id="builder-title">بناء استراتيجية بدون كود</h1>
+            <p>اسحب المؤشرات والعمليات إلى منطقة البناء، ثم شغّل الباك تست لعرض النتائج.</p>
+          </div>
+          <div class="strategy-canvas" id="strategy-canvas">
+            <div class="canvas-grid" aria-hidden="true"></div>
+            <div class="drop-hint" id="drop-hint">
+              <span>＋</span>
+              <strong>اسحب عنصرًا هنا</strong>
+              <small>منطقة البناء</small>
+            </div>
+          </div>
+        </section>
+
+        <footer class="builder-controls">
+          <label>
+            <span>زوج العملات</span>
+            <select id="symbol-select">
+              <option value="BTCUSDT">BTC / USDT</option>
+              <option value="ETHUSDT">ETH / USDT</option>
+              <option value="EURUSD">EUR / USD</option>
+            </select>
+          </label>
+          <label>
+            <span>الإطار الزمني</span>
+            <select id="timeframe-select">
+              <option>4h</option>
+              <option>1h</option>
+              <option>1d</option>
+            </select>
+          </label>
+          <label>
+            <span>رأس المال</span>
+            <input id="balance-input" type="number" min="100" value="10000">
+          </label>
+          <label>
+            <span>الفترة الزمنية</span>
+            <input id="date-range" type="text" value="2023-01-01 - 2024-01-01">
+          </label>
+          <button class="ghost" id="clear-canvas">مسح اللوحة</button>
+          <button class="primary" id="save-strategy">حفظ الإستراتيجية</button>
+        </footer>
+      </section>
+
+      <section class="screen results-screen" id="results-screen" aria-labelledby="results-title">
+        <aside class="results-rail">
+          <div class="account-card">
+            <div>
+              <strong>المتداول المحترف</strong>
+              <span>حساب مميز</span>
+            </div>
+            <span class="trend-icon">⌁</span>
+          </div>
+          <nav class="rail-nav">
+            <a>الرئيسية</a>
+            <a class="active">المؤشرات</a>
+            <a>الإحصائيات</a>
+            <a>المحفظة</a>
+            <a>الدعم</a>
+          </nav>
+          <button class="primary wide" id="rail-run">تشغيل الباك تست ▷</button>
+        </aside>
+
+        <div class="results-content">
+          <div class="results-actions">
+            <button class="ghost">تصدير التقرير ⤓</button>
+            <button class="ghost">مشاركة ⤴</button>
+          </div>
+          <header class="results-heading">
+            <h1 id="results-title">نتائج الباك تست: <span id="result-strategy-name">استراتيجية الاختراق الذهبي</span></h1>
+            <p id="result-period">الفترة الزمنية: 1 يناير 2023 - 31 ديسمبر 2023 | الإطار الزمني: 4 ساعات</p>
+          </header>
+
+          <div class="metric-grid">
+            <article class="metric-card featured">
+              <span class="chip" id="return-chip">+45%</span>
+              <small>الرصيد النهائي</small>
+              <strong id="metric-final">$14,500</strong>
+            </article>
+            <article class="metric-card">
+              <small>نسبة النجاح</small>
+              <div class="ring" style="--value:65"><span id="metric-win-ring">65%</span></div>
+              <strong id="metric-win">65.4%</strong>
+            </article>
+            <article class="metric-card danger">
+              <small>Max Drawdown</small>
+              <strong id="metric-drawdown">12.3%</strong>
+              <span>الحد الأقصى للتراجع</span>
+            </article>
+            <article class="metric-card">
+              <small>Profit Factor</small>
+              <strong id="metric-profit-factor">1.84</strong>
+              <span>عامل الربحية</span>
+            </article>
+            <article class="metric-card">
+              <small>إجمالي الصفقات</small>
+              <strong id="metric-trades">142</strong>
+              <span>صفقة مكتملة</span>
+            </article>
+          </div>
+
+          <section class="chart-panel">
+            <div class="chart-title">
+              <h2>منحنى النمو (Equity Curve)</h2>
+              <span id="chart-status">في انتظار نتيجة حقيقية</span>
+            </div>
+            <svg id="equity-chart" viewBox="0 0 920 430" role="img" aria-label="منحنى النمو"></svg>
+          </section>
+
+          <section class="trades-panel">
+            <div class="table-head">
+              <h2>سجل الصفقات المفصل</h2>
+              <div class="segmented">
+                <button class="active">كل الصفقات</button>
+                <button>الشراء فقط</button>
+                <button>البيع فقط</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>النوع</th>
+                    <th>وقت الدخول</th>
+                    <th>سعر الدخول</th>
+                    <th>وقت الخروج</th>
+                    <th>سعر الخروج</th>
+                    <th>النتيجة (Pips)</th>
+                    <th>النتيجة المالية</th>
+                  </tr>
+                </thead>
+                <tbody id="trades-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="{% static 'backtest/app.js' %}"></script>
+</body>
+</html>
